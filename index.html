@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界の場所と建築様式ノート</title>
+<meta name="description" content="コンセプトアートと絵のための、世界の有名な場所・世界遺産・建築様式の勉強アプリ">
+<meta name="theme-color" content="#1f3a4d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="#/">
+      <img src="icons/icon.svg" alt="" width="40" height="40">
+      <span>
+        <strong>世界の場所と建築様式ノート</strong>
+        <small>コンセプトアートのための勉強アプリ（48か所）</small>
+      </span>
+    </a>
+    <nav class="main-nav" aria-label="メインメニュー">
+      <a href="#/" data-nav="home">場所一覧</a>
+      <a href="#/timeline" data-nav="timeline">様式の年表</a>
+      <a href="#/quiz" data-nav="quiz">クイズ</a>
+      <a href="#/data" data-nav="data">マイデータ</a>
+    </nav>
+  </div>
+</header>
+
+<main id="app" class="container" tabindex="-1"></main>
+
+<footer class="site-footer">
+  <div class="container">
+    <p>写真は各場所の英語版Wikipedia記事の代表画像を実行時に取得しています。撮影者・ライセンスなどのクレジットは、各詳細ページの「写真の出典」リンク先で確認してください。</p>
+    <p>お気に入り・学習済み・メモはこの端末のブラウザ内（localStorage）にだけ保存されます。GitHubにアップロードされたり、他の人に見えたりすることはありません。</p>
+  </div>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
