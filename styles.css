@@ -162,3 +162,10 @@ ul.points li{margin:.35em 0}
 .history-list{padding-left:1.2em}
 .history-list li{margin:.6em 0}
 .history-memo{background:#f7f2e2;border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-top:4px;font-size:.94rem}
+
+/* deep why / study sections */
+.study-heading{margin:26px 0 4px;font-size:1.25rem}
+.deepwhy{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.deepwhy-part{background:#eef3f6;border:1px solid var(--border);border-radius:12px;padding:12px}
+.deepwhy-part p{margin:.4em 0 0;font-size:.94rem;line-height:1.65}
+.deepwhy-label{display:inline-block;background:var(--accent2,#1f3a4d);color:#fff;font-weight:700;border-radius:999px;padding:2px 12px;font-size:.85rem}

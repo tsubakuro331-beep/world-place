@@ -1,11 +1,11 @@
 /* オフライン用 Service Worker（相対パスで登録され、GitHub Pagesのサブパスでも動きます） */
-const CACHE = "world-places-study-v6";
+const CACHE = "world-places-study-v7";
 const SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=5",
-  "./data.js?v=5",
-  "./app.js?v=5",
+  "./styles.css?v=7",
+  "./data.js?v=7",
+  "./app.js?v=7",
   "./manifest.webmanifest",
   "./icons/icon.svg"
 ];

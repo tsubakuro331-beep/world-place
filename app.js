@@ -218,7 +218,8 @@ function filteredPlaces() {
     if (q) {
       const hay = [p.name, p.country, p.city, p.region, p.era, p.style, p.climate, p.meaning || "", p.summary, p.why,
         p.materials.join(" "), p.tags.join(" "), p.drawing.join(" "),
-        (p.seasons || []).map(x => x.label + " " + x.text).join(" ")].join(" ").toLowerCase();
+        (p.seasons || []).map(x => x.label + " " + x.text).join(" "),
+        (p.deepWhy || []).map(x => x.label + " " + x.text).join(" ")].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -274,6 +275,10 @@ function renderHome() {
     + '<div class="action-row"><a class="btn" href="#/place/' + today.id + '">この場所を詳しく見る</a>'
     + toggleButtonsHTML(today) + '</div>'
     + '</div></section>'
+    + '<h2 class="study-heading">今日の1か所の資料（下に全部あります）</h2>'
+    + deepWhyHTML(today)
+    + mapHTML(today)
+    + seasonsHTML(today)
 
     + questBannerHTML()
     + todayReviewHTML()
@@ -388,6 +393,7 @@ function renderDetail(id) {
     + '<h2>気候・環境</h2><p>' + esc(p.climate) + '</p>'
     + '<h2>意味・役割</h2><p>' + esc(p.meaning || "") + '</p>'
     + '<h2>なぜこの形なのか</h2><p>' + esc(p.why) + '</p></section>'
+    + deepWhyHTML(p)
     + mapHTML(p)
     + galleryHTML(p)
     + seasonsHTML(p)
@@ -614,13 +620,13 @@ function renderData() {
 /* ---------- 地図・ギャラリー・季節 ---------- */
 function mapHTML(place) {
   if (typeof place.lat !== "number" || typeof place.lon !== "number") return "";
-  const d = 0.018;
+  const d = 0.07; /* ズームアウト: 周辺の街・地形・海岸まで見える範囲 */
   const bbox = [place.lon - d, place.lat - d * 0.7, place.lon + d, place.lat + d * 0.7]
     .map(v => v.toFixed(5)).join(",");
   const embed = "https://www.openstreetmap.org/export/embed.html?bbox=" + bbox
     + "&layer=mapnik&marker=" + place.lat + "," + place.lon;
   const link = "https://www.openstreetmap.org/?mlat=" + place.lat + "&mlon=" + place.lon
-    + "#map=15/" + place.lat + "/" + place.lon;
+    + "#map=11/" + place.lat + "/" + place.lon;
   return '<section class="section-card"><h2>地図上の場所</h2>'
     + '<p class="meta">' + esc(place.country) + '・' + esc(place.city) + '（' + esc(place.region)
     + '）／緯度 ' + place.lat.toFixed(4) + '、経度 ' + place.lon.toFixed(4) + '</p>'
@@ -648,6 +654,33 @@ function seasonsHTML(place) {
     + ss.map(s => '<div class="season"><span class="season-label">' + esc(s.label) + '</span><p>'
         + esc(s.text) + '</p></div>').join("")
     + '</div></section>';
+}
+function deepWhyHTML(place) {
+  const dd = Array.isArray(place.deepWhy) ? place.deepWhy : [];
+  if (!dd.length) return "";
+  return '<section class="section-card"><h2>なぜこう建てたのか（深掘り）</h2>'
+    + '<p class="meta">建てた人たちが何に困り、どう工夫して、その結果どう見えるようになったか。</p>'
+    + '<div class="deepwhy">'
+    + dd.map((d, i) => '<div class="deepwhy-part"><span class="deepwhy-label">'
+        + (i + 1) + '. ' + esc(d.label) + '</span><p>' + esc(d.text) + '</p></div>').join("")
+    + '</div></section>';
+}
+function drawingHTML(place) {
+  return '<section class="section-card"><h2>絵に使うポイント</h2><ul class="points">'
+    + place.drawing.map(d => '<li>' + esc(d) + '</li>').join("") + '</ul>'
+    + '<h3>色のパレット</h3><div class="palette">'
+    + place.palette.map(c => '<div class="swatch"><div class="color" style="background:' + esc(c) + '"></div>' + esc(c) + '</div>').join("")
+    + '</div></section>';
+}
+/* クエスト/復習画面の下に出す資料一式（詳しく見るを押さなくてよい）。
+   穴埋めの出典文（気候・意味・なぜこの形）の全文は、クイズ完了後に表示される。 */
+function studySectionsHTML(place) {
+  return '<h2 class="study-heading">この場所の資料（下に全部あります）</h2>'
+    + deepWhyHTML(place)
+    + mapHTML(place)
+    + galleryHTML(place)
+    + seasonsHTML(place)
+    + drawingHTML(place);
 }
 function bindGallery(root) {
   root.querySelectorAll("[data-gallery]").forEach(btn => {
@@ -793,10 +826,7 @@ function clozeCandidates(place) {
     { label: "意味・役割", text: place.meaning || "" },
     { label: "なぜこの形なのか", text: place.why || "" }
   ];
-  if (Array.isArray(place.seasons) && place.seasons.length) {
-    const s = place.seasons[0];
-    sections.push({ label: "季節（" + s.label + "）", text: s.text });
-  }
+  /* 季節・深掘りはクエスト画面の下に資料として表示されるため、穴埋めの出典にはしない */
   const terms = new Map();
   const add = (term, weight) => {
     term = String(term || "").replace(/（.*?）/g, "").trim();
@@ -925,8 +955,8 @@ function renderPlay(place, mode) {
           + '<p class="meta">進み具合：' + Object.keys(s.filled).length + ' / ' + s.cloze.blanks.length
           + '　間違えた回数：' + s.mistakes + '</p>')
     + '</section>'
-    + mapHTML(place)
-    + '<p><a href="#/place/' + place.id + '">この場所の詳細（写真・季節・絵のポイント）を見る →</a></p>';
+    + studySectionsHTML(place)
+    + '<p><a href="#/quest">← クエスト一覧に戻る</a></p>';
 
   app.querySelectorAll("[data-blank]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -962,6 +992,7 @@ function renderPlay(place, mode) {
       completePlay(place, mode, memoEl.value.trim());
     });
   }
+  bindGallery(app);
   observePhotos(app);
 }
 function completePlay(place, mode, memo) {
