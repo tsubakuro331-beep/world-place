@@ -138,7 +138,7 @@ function loadPhoto(el) {
     }
     const img = new Image();
     img.alt = place.name + "の写真（Wikipedia）";
-    img.loading = "lazy";
+    /* 注意: DOMに入れる前のImageにloading=lazyを付けると読み込みが始まらない */
     img.referrerPolicy = "no-referrer";
     let done = false;
     const fail = () => {

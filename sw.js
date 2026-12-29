@@ -1,5 +1,5 @@
 /* オフライン用 Service Worker（相対パスで登録され、GitHub Pagesのサブパスでも動きます） */
-const CACHE = "world-places-study-v3";
+const CACHE = "world-places-study-v4";
 const SHELL = [
   "./",
   "./index.html",
