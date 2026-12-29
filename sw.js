@@ -1,18 +1,18 @@
 /* オフライン用 Service Worker（相対パスで登録され、GitHub Pagesのサブパスでも動きます） */
-const CACHE = "world-places-study-v4";
+const CACHE = "world-places-study-v5";
 const SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./data.js",
-  "./app.js",
+  "./styles.css?v=5",
+  "./data.js?v=5",
+  "./app.js?v=5",
   "./manifest.webmanifest",
   "./icons/icon.svg"
 ];
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE).then(cache => Promise.all(SHELL.map(u => fetch(u, { cache: "reload" }).then(res => { if (res.ok) return cache.put(u, res); })))).then(() => self.skipWaiting())
   );
 });
 
@@ -32,19 +32,16 @@ self.addEventListener("fetch", event => {
   /* Wikipedia APIは常に最新を取りに行き、失敗したらアプリ側の代替表示に任せる */
   if (url.hostname.endsWith("wikipedia.org") && url.pathname.includes("api.php")) return;
 
-  /* 同じサイト内のファイル：キャッシュ優先、裏で更新 */
+  /* 同じサイト内のファイル：ネットワーク優先（更新をすぐ反映）、オフライン時はキャッシュ */
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then(cached => {
-        const network = fetch(req).then(res => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then(cache => cache.put(req, copy));
-          }
-          return res;
-        }).catch(() => cached);
-        return cached || network;
-      })
+      fetch(req, { cache: "no-cache" }).then(res => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(cache => cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req, { ignoreSearch: true }))
     );
     return;
   }
