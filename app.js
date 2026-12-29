@@ -46,6 +46,8 @@ function wikiPageUrl(place) {
 const thumbQueue = new Map();
 let thumbTimer = null;
 function fetchThumb(place) {
+  /* 代表写真URLはデータに事前解決済み（API取得が止まる環境でも表示できる） */
+  if (place.img) return Promise.resolve(place.img);
   if (imgCache[place.id]) return Promise.resolve(imgCache[place.id]);
   if (imgPending.has(place.id)) return imgPending.get(place.id);
   const p = new Promise(resolve => {
@@ -64,8 +66,10 @@ function flushThumbs() {
   const titles = batch.map(b => b.place.wiki).join("|");
   const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1"
     + "&prop=pageimages&piprop=thumbnail&pithumbsize=900&titles=" + encodeURIComponent(titles);
-  fetch(url)
-    .then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+  const ctrl = ("AbortController" in window) ? new AbortController() : null;
+  const abortTimer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+  fetch(url, ctrl ? { signal: ctrl.signal } : undefined)
+    .then(r => { if (abortTimer) clearTimeout(abortTimer); if (!r.ok) throw new Error("http " + r.status); return r.json(); })
     .then(json => {
       const q = (json && json.query) || {};
       const alias = {};
@@ -92,6 +96,7 @@ function flushThumbs() {
       }
     })
     .catch(() => {
+      if (abortTimer) clearTimeout(abortTimer);
       batch.forEach(b => { imgPending.delete(b.place.id); b.resolve(null); });
     });
 }
@@ -134,11 +139,18 @@ function loadPhoto(el) {
     const img = new Image();
     img.alt = place.name + "の写真（Wikipedia）";
     img.loading = "lazy";
-    img.onload = () => { el.appendChild(img); };
-    img.onerror = () => {
+    img.referrerPolicy = "no-referrer";
+    let done = false;
+    const fail = () => {
+      if (done) return; done = true;
       const st = el.querySelector(".fb-style");
       if (st) st.textContent = place.style + "（写真を表示できませんでした）";
     };
+    const timer = setTimeout(() => {
+      if (!done && !img.complete) { img.src = src + (src.includes("?") ? "&" : "?") + "retry=1"; setTimeout(fail, 12000); }
+    }, 12000);
+    img.onload = () => { if (done) return; done = true; clearTimeout(timer); el.appendChild(img); };
+    img.onerror = () => { clearTimeout(timer); fail(); };
     img.src = src;
   });
 }

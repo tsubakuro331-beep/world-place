@@ -1,5 +1,5 @@
 /* オフライン用 Service Worker（相対パスで登録され、GitHub Pagesのサブパスでも動きます） */
-const CACHE = "world-places-study-v2";
+const CACHE = "world-places-study-v3";
 const SHELL = [
   "./",
   "./index.html",
@@ -49,16 +49,6 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  /* Wikimediaの写真：キャッシュ優先（一度見た写真はオフラインでも表示） */
-  if (url.hostname.endsWith("wikimedia.org")) {
-    event.respondWith(
-      caches.match(req).then(cached => cached || fetch(req).then(res => {
-        if (res && (res.ok || res.type === "opaque")) {
-          const copy = res.clone();
-          caches.open(CACHE).then(cache => cache.put(req, copy));
-        }
-        return res;
-      }))
-    );
-  }
+  /* Wikimediaの写真はブラウザに直接読み込ませる（横取りしない） */
+
 });
