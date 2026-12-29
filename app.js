@@ -42,27 +42,58 @@ const imgPending = new Map();
 function wikiPageUrl(place) {
   return "https://en.wikipedia.org/wiki/" + encodeURIComponent(place.wiki.replace(/ /g, "_"));
 }
+/* 写真取得は最大50件ずつまとめてWikipedia APIへ（300か所でもリクエスト数を抑える） */
+const thumbQueue = new Map();
+let thumbTimer = null;
 function fetchThumb(place) {
   if (imgCache[place.id]) return Promise.resolve(imgCache[place.id]);
   if (imgPending.has(place.id)) return imgPending.get(place.id);
-  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1"
-    + "&prop=pageimages&piprop=thumbnail&pithumbsize=900&titles=" + encodeURIComponent(place.wiki);
-  const p = fetch(url)
-    .then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
-    .then(json => {
-      const pages = json && json.query && json.query.pages ? Object.values(json.query.pages) : [];
-      const page = pages.find(pg => pg.thumbnail && pg.thumbnail.source);
-      const src = page ? page.thumbnail.source : null;
-      if (src) {
-        imgCache[place.id] = src;
-        try { localStorage.setItem(IMG_CACHE_KEY, JSON.stringify(imgCache)); } catch (e) { /* 無視 */ }
-      }
-      return src;
-    })
-    .catch(() => null)
-    .finally(() => imgPending.delete(place.id));
+  const p = new Promise(resolve => {
+    thumbQueue.set(place.id, { place, resolve });
+    if (!thumbTimer) thumbTimer = setTimeout(flushThumbs, 60);
+  });
   imgPending.set(place.id, p);
   return p;
+}
+function flushThumbs() {
+  thumbTimer = null;
+  const batch = [...thumbQueue.values()].slice(0, 50);
+  batch.forEach(b => thumbQueue.delete(b.place.id));
+  if (thumbQueue.size && !thumbTimer) thumbTimer = setTimeout(flushThumbs, 60);
+  if (!batch.length) return;
+  const titles = batch.map(b => b.place.wiki).join("|");
+  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1"
+    + "&prop=pageimages&piprop=thumbnail&pithumbsize=900&titles=" + encodeURIComponent(titles);
+  fetch(url)
+    .then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(json => {
+      const q = (json && json.query) || {};
+      const alias = {};
+      (q.normalized || []).forEach(n => { alias[n.from] = n.to; });
+      (q.redirects || []).forEach(rd => { alias[rd.from] = rd.to; });
+      const byTitle = {};
+      Object.values(q.pages || {}).forEach(pg => {
+        if (pg.thumbnail && pg.thumbnail.source) byTitle[pg.title] = pg.thumbnail.source;
+      });
+      const resolveTitle = t => {
+        let cur = t, guard = 0;
+        while (alias[cur] && guard++ < 10) cur = alias[cur];
+        return cur;
+      };
+      let changed = false;
+      batch.forEach(b => {
+        const src = byTitle[resolveTitle(b.place.wiki)] || null;
+        if (src) { imgCache[b.place.id] = src; changed = true; }
+        imgPending.delete(b.place.id);
+        b.resolve(src);
+      });
+      if (changed) {
+        try { localStorage.setItem(IMG_CACHE_KEY, JSON.stringify(imgCache)); } catch (e) { /* 無視 */ }
+      }
+    })
+    .catch(() => {
+      batch.forEach(b => { imgPending.delete(b.place.id); b.resolve(null); });
+    });
 }
 
 const FALLBACK_SVG = '<svg viewBox="0 0 120 84" aria-hidden="true"><path d="M8 78 L34 34 L46 52 L62 22 L78 48 L90 34 L112 78 Z" fill="rgba(255,255,255,.85)"/><rect x="52" y="52" width="16" height="26" fill="rgba(31,58,77,.85)"/><path d="M48 52 L60 40 L72 52 Z" fill="rgba(31,58,77,.85)"/></svg>';
@@ -137,12 +168,14 @@ function toggleButtonsHTML(place, small) {
 }
 function bindToggleButtons(root, rerender) {
   root.querySelectorAll("[data-toggle-fav]").forEach(btn => {
+    if (btn.dataset.bound) return; btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
       toggleIn(user.favorites, btn.getAttribute("data-toggle-fav"));
       saveUser(); rerender();
     });
   });
   root.querySelectorAll("[data-toggle-learned]").forEach(btn => {
+    if (btn.dataset.bound) return; btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
       toggleIn(user.learned, btn.getAttribute("data-toggle-learned"));
       saveUser(); rerender();
@@ -156,6 +189,9 @@ function setActiveNav(name) {
 
 /* ---------- 一覧 ---------- */
 const filters = { q: "", region: "", era: "", style: "", material: "", favOnly: false, learned: "all" };
+const PAGE_SIZE = 60;
+let homeShown = PAGE_SIZE;
+let homeList = [];
 
 function filteredPlaces() {
   const q = filters.q.trim().toLowerCase();
@@ -168,7 +204,7 @@ function filteredPlaces() {
     if (filters.learned === "learned" && !isLearned(p.id)) return false;
     if (filters.learned === "unlearned" && isLearned(p.id)) return false;
     if (q) {
-      const hay = [p.name, p.country, p.city, p.region, p.era, p.style, p.climate, p.summary, p.why,
+      const hay = [p.name, p.country, p.city, p.region, p.era, p.style, p.climate, p.meaning || "", p.summary, p.why,
         p.materials.join(" "), p.tags.join(" "), p.drawing.join(" ")].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -206,11 +242,13 @@ function renderHome() {
   const materials = uniq(PLACES.flatMap(p => p.materials.map(m => m.replace(/（.*?）/g, ""))))
     .sort((a, b) => a.localeCompare(b, "ja"));
   const list = filteredPlaces();
+  homeList = list;
+  const shown = list.slice(0, homeShown);
   const learnedCount = PLACES.filter(p => isLearned(p.id)).length;
 
   app.innerHTML =
     '<h1>世界の場所と建築様式を、絵のために学ぶ</h1>'
-    + '<p class="lead">有名な観光地・世界遺産を48か所。様式の違いと「なぜこの形なのか」を、宗教・権力・気候・素材・構造から読み解きます。</p>'
+    + '<p class="lead">有名な観光地・世界遺産を' + PLACES.length + 'か所。様式の違いと「なぜこの形なのか」を、宗教・権力・気候・素材・構造から読み解きます。</p>'
 
     + '<section class="section-card today" aria-label="今日の1か所">'
     + photoHTML(today)
@@ -218,6 +256,7 @@ function renderHome() {
     + '<h2 style="border:none;padding:0;margin:.4em 0"><a href="#/place/' + today.id + '">' + esc(today.name) + '</a></h2>'
     + '<div class="meta">' + esc(today.country) + '・' + esc(today.city) + '／' + esc(today.era) + '／' + esc(today.style) + '</div>'
     + '<p>' + esc(today.summary) + '</p>'
+    + '<p><strong>意味・役割：</strong> ' + esc(today.meaning || "") + '</p>'
     + '<p><strong>なぜこの形？</strong> ' + esc(today.why) + '</p>'
     + '<div class="action-row"><a class="btn" href="#/place/' + today.id + '">この場所を詳しく見る</a>'
     + toggleButtonsHTML(today) + '</div>'
@@ -246,12 +285,19 @@ function renderHome() {
     + '<button type="button" class="btn secondary small" id="f-reset">絞り込みをリセット</button></div>'
     + '</section>'
 
-    + '<p class="result-count">' + list.length + ' か所を表示中</p>'
+    + '<p class="result-count" id="result-count">' + list.length + ' か所中 ' + shown.length + ' か所を表示中</p>'
     + (list.length
-        ? '<div class="grid">' + list.map(cardHTML).join("") + '</div>'
+        ? '<div class="grid" id="place-grid">' + shown.map(cardHTML).join("") + '</div>'
+          + '<div class="more-wrap" id="more-wrap">'
+          + (shown.length < list.length
+              ? '<button type="button" class="btn" id="more-btn">もっと見る（残り ' + (list.length - shown.length) + ' か所）</button>'
+              : '')
+          + '</div>'
         : '<div class="empty">条件に合う場所がありません。絞り込みをゆるめてみてください。</div>');
 
+  const resetAndRender = () => { homeShown = PAGE_SIZE; renderHome(); };
   const rerenderKeepFocus = () => {
+    homeShown = PAGE_SIZE;
     const activeId = document.activeElement && document.activeElement.id;
     const val = activeId === "f-q" ? document.getElementById("f-q").value : null;
     renderHome();
@@ -261,15 +307,38 @@ function renderHome() {
     }
   };
   document.getElementById("f-q").addEventListener("input", e => { filters.q = e.target.value; rerenderKeepFocus(); });
-  document.getElementById("f-region").addEventListener("change", e => { filters.region = e.target.value; renderHome(); });
-  document.getElementById("f-era").addEventListener("change", e => { filters.era = e.target.value; renderHome(); });
-  document.getElementById("f-style").addEventListener("change", e => { filters.style = e.target.value; renderHome(); });
-  document.getElementById("f-material").addEventListener("change", e => { filters.material = e.target.value; renderHome(); });
-  document.getElementById("f-learned").addEventListener("change", e => { filters.learned = e.target.value; renderHome(); });
-  document.getElementById("f-fav").addEventListener("change", e => { filters.favOnly = e.target.checked; renderHome(); });
+  document.getElementById("f-region").addEventListener("change", e => { filters.region = e.target.value; resetAndRender(); });
+  document.getElementById("f-era").addEventListener("change", e => { filters.era = e.target.value; resetAndRender(); });
+  document.getElementById("f-style").addEventListener("change", e => { filters.style = e.target.value; resetAndRender(); });
+  document.getElementById("f-material").addEventListener("change", e => { filters.material = e.target.value; resetAndRender(); });
+  document.getElementById("f-learned").addEventListener("change", e => { filters.learned = e.target.value; resetAndRender(); });
+  document.getElementById("f-fav").addEventListener("change", e => { filters.favOnly = e.target.checked; resetAndRender(); });
   document.getElementById("f-reset").addEventListener("click", () => {
     Object.assign(filters, { q: "", region: "", era: "", style: "", material: "", favOnly: false, learned: "all" });
-    renderHome();
+    resetAndRender();
+  });
+  const moreBtn = document.getElementById("more-btn");
+  if (moreBtn) moreBtn.addEventListener("click", () => {
+    const prev = homeShown;
+    homeShown += PAGE_SIZE;
+    const next = homeList.slice(prev, homeShown);
+    const grid = document.getElementById("place-grid");
+    if (grid && next.length) {
+      grid.insertAdjacentHTML("beforeend", next.map(cardHTML).join(""));
+      bindToggleButtons(grid, renderHome);
+      observePhotos(grid);
+    }
+    const countEl = document.getElementById("result-count");
+    if (countEl) countEl.textContent = homeList.length + " か所中 " + Math.min(homeShown, homeList.length) + " か所を表示中";
+    const wrap = document.getElementById("more-wrap");
+    if (wrap) {
+      const remain = homeList.length - homeShown;
+      wrap.innerHTML = remain > 0
+        ? '<button type="button" class="btn" id="more-btn">もっと見る（残り ' + remain + ' か所）</button>'
+        : '<p class="meta">すべて表示しました（' + homeList.length + ' か所）</p>';
+      const nb = document.getElementById("more-btn");
+      if (nb) nb.addEventListener("click", () => moreBtn.click());
+    }
   });
   bindToggleButtons(app, renderHome);
   observePhotos(app);
@@ -298,10 +367,11 @@ function renderDetail(id) {
     + '<div class="fact"><dt>時代</dt><dd>' + esc(p.era) + '</dd></div>'
     + '<div class="fact"><dt>様式</dt><dd>' + esc(p.style) + '</dd></div>'
     + '<div class="fact"><dt>素材</dt><dd>' + esc(p.materials.join("、")) + '</dd></div>'
-    + '<div class="fact"><dt>気候</dt><dd>' + esc(p.climate) + '</dd></div>'
     + '<div class="fact"><dt>地域</dt><dd>' + esc(p.region) + '</dd></div>'
     + '</dl>'
     + '<section class="section-card"><h2>どんな場所？</h2><p>' + esc(p.summary) + '</p>'
+    + '<h2>気候・環境</h2><p>' + esc(p.climate) + '</p>'
+    + '<h2>意味・役割</h2><p>' + esc(p.meaning || "") + '</p>'
     + '<h2>なぜこの形なのか</h2><p>' + esc(p.why) + '</p></section>'
     + '<section class="section-card"><h2>絵に使うポイント</h2><ul class="points">'
     + p.drawing.map(d => '<li>' + esc(d) + '</li>').join("") + '</ul>'

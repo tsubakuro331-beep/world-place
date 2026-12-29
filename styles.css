@@ -125,3 +125,6 @@ ul.points li{margin:.35em 0}
 .empty{background:var(--surface);border:2px dashed #9aa7b4;border-radius:var(--radius);padding:28px;text-align:center;font-weight:700}
 .progress-wrap{background:#e7e0cd;border-radius:999px;height:18px;overflow:hidden;border:1px solid var(--border)}
 .progress-bar{background:var(--good);height:100%;min-width:0}
+
+.more-wrap{text-align:center;margin:20px 0 8px}
+.more-wrap .btn{min-width:min(320px,90%);padding:12px 20px;font-size:1rem}
